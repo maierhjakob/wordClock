@@ -81,6 +81,13 @@ bool isNight(int hour24) {
   return hour24 >= start && hour24 < end;
 }
 
+// Day or night: sets g_night and dims the panel to match.
+void applyNightMode(int hour24) {
+  g_night = isNight(hour24);
+  FastLED.setBrightness(g_night ? g_settings.nightBrightness : g_settings.brightness);
+  FastLED.setTemperature(g_night ? NIGHT_TEMPERATURE : UncorrectedTemperature);
+}
+
 void paint(const RenderList& list) {
   for (uint8_t i = 0; i < list.size(); ++i) {
     paint(list[i].seg, colorFor(list[i].cat));
@@ -206,8 +213,12 @@ void stopMessage() {
 }
 
 // Starts a due repetition. Repetitions pause at night; "Anzeigen" on the
-// settings page works at any hour.
+// settings page works at any hour, and so does a permanent message.
 void repeatMessage() {
+  if (!g_messagePlaying && g_message.repeatMinutes == MESSAGE_FOREVER) {
+    startMessage();  // after a reboot
+    return;
+  }
   if (g_messagePlaying || g_message.repeatMinutes == 0 || g_night) {
     return;
   }
@@ -216,8 +227,6 @@ void repeatMessage() {
   }
 }
 
-// Brightness and colour temperature stay as renderClock() last set them, so
-// a message at night is dimmed as well.
 void renderMessage() {
   const unsigned long now = millis();
   if (now - g_messageStepMs < g_messageWaitMs) {
@@ -229,13 +238,23 @@ void renderMessage() {
     g_messageClear = false;
     if (g_messageNext >= g_letters.count()) {
       g_messageNext = 0;
-      if (++g_messagePass >= MESSAGE_PASSES) {
+      if (g_message.repeatMinutes != MESSAGE_FOREVER && ++g_messagePass >= MESSAGE_PASSES) {
         stopMessage();
         return;
       }
     }
+    // A permanent message keeps renderClock() from running for days, so the
+    // night dimming has to be followed here as well.
+    struct tm t{};
+    if (getLocalTime(&t, 0)) {
+      applyNightMode(t.tm_hour);
+    }
     FastLED.clear();
     FastLED.show();
+    if (g_messageNext == 0) {
+      refreshWeather(false);  // may block; nobody notices while it is dark
+      g_messageStepMs = millis();
+    }
     g_messageWaitMs = MESSAGE_GAP_MS;
     return;
   }
@@ -301,10 +320,7 @@ void renderClock() {
     }
   }
 
-  const bool night = isNight(t.tm_hour);
-  g_night = night;
-  FastLED.setBrightness(night ? g_settings.nightBrightness : g_settings.brightness);
-  FastLED.setTemperature(night ? NIGHT_TEMPERATURE : UncorrectedTemperature);
+  applyNightMode(t.tm_hour);
 
   FastLED.clear();
   paint(list);
@@ -312,7 +328,7 @@ void renderClock() {
 
   if (newMinute) {
     Serial.printf("[clock] %02d:%02d -> %u segments%s\n", t.tm_hour, t.tm_min,
-                  static_cast<unsigned>(list.size()), night ? " (night)" : "");
+                  static_cast<unsigned>(list.size()), g_night ? " (night)" : "");
   }
 }
 
@@ -444,7 +460,7 @@ void loop() {
         renderMessage();
       } else {
         renderClock();
-        // Blocks while it fetches, which would freeze a running message.
+        // Blocks while it fetches; renderMessage() finds its own moment.
         refreshWeather(false);
       }
       maintainWifi();

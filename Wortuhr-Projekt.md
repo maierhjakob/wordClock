@@ -315,6 +315,10 @@ kurz stehen, dann kommt das nächste. Nach zwei Durchgängen kehrt die Uhrzeit
 zurück. „Stopp" bricht ab und beendet auch die Wiederholung. Im Nachtmodus
 pausieren Wiederholungen; „Anzeigen" geht immer, dann gedimmt.
 
+Mit „dauerhaft, bis Stopp" läuft die Nachricht ohne Pause weiter, auch nachts
+(gedimmt) und nach einem Neustart. Die Uhrzeit ist so lange nicht zu sehen.
+Über die API: `repeat=-1`.
+
 Die Buchstaben eines Wortes liegen möglichst in Leserichtung und
 nebeneinander. Geht das nicht auf, springen die letzten Buchstaben nach oben
 zurück; Wörter über 16 Buchstaben werden auf mehrere Bilder geteilt. ß wird zu SS. **Q und Y fehlen auf der Maske**, dafür leuchten K und

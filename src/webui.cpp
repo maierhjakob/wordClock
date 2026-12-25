@@ -190,7 +190,8 @@ void sendMessageJson() {
   out += hex;
   out += "\",";
   appendKey(out, "repeat");
-  out += static_cast<unsigned>(g_message->repeatMinutes);
+  // -1 stands for "until stopped", here and in handleMessage().
+  out += g_message->repeatMinutes == MESSAGE_FOREVER ? -1 : static_cast<int>(g_message->repeatMinutes);
   out += '}';
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", out);
@@ -227,11 +228,11 @@ void handleMessage() {
   }
   if (server.hasArg("repeat")) {
     const long v = server.arg("repeat").toInt();
-    if (v < 0 || v > MESSAGE_REPEAT_MAX_MIN) {
+    if (v < -1 || v > MESSAGE_REPEAT_MAX_MIN) {
       server.send(400, "text/plain", "out of range: repeat");
       return;
     }
-    next.repeatMinutes = static_cast<uint16_t>(v);
+    next.repeatMinutes = v == -1 ? MESSAGE_FOREVER : static_cast<uint16_t>(v);
   }
 
   *g_message = next;

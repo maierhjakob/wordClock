@@ -37,12 +37,15 @@ Settings defaultSettings();
 void loadSettings(Settings& s);
 void saveSettings(const Settings& s);
 
+// Message::repeatMinutes: keep showing it until it is stopped.
+constexpr uint16_t MESSAGE_FOREVER = 0xFFFF;
+
 // The message from the settings page. Stored apart from Settings, so adding
 // it did not invalidate the settings already in flash.
 struct Message {
   char text[MESSAGE_MAX_BYTES + 1];  // UTF-8
   CRGB color;
-  uint16_t repeatMinutes;  // 0 = only when asked
+  uint16_t repeatMinutes;  // 0 = only when asked, or MESSAGE_FOREVER
 };
 
 void loadMessage(Message& m);
