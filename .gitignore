@@ -1,0 +1,8 @@
+.pio
+
+# local WiFi credentials
+src/secrets.h
+compile_commands.json
+__pycache__/
+.DS_Store
+.cache/

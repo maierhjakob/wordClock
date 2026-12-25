@@ -1,0 +1,663 @@
+<meta charset="utf-8">
+<title>Wortuhr</title>
+
+<style>
+  /* A clock face, not a document: this page commits to darkness in every
+     viewer theme, the way the physical clock does on a wall. */
+
+  :root {
+    --face: #0b0a09;
+    --cell-off: rgba(255, 238, 212, 0.05);
+
+    /* Exactly the RGB values from src/config.h. */
+    --lit-time: #ffffff;
+    --lit-dot: #ffffff;
+    --lit-greeting: #78ff8c;
+    --lit-date: #ff1414;
+    --lit-warm: #ff6e00;
+    --lit-cold: #1428c8;
+    --lit-temp-mild: #649614;
+    --lit-time-night: #ffaa28;
+
+    /* One square that always fits, whichever way the screen is turned. */
+    --side: min(94vw, 94vh);
+
+    --font-panel: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color-scheme: dark;
+  }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    margin: 0;
+    background: var(--face);
+    display: grid;
+    place-items: center;
+    cursor: default;
+  }
+
+  /* A faint vignette, as a diffused panel behind glass actually looks. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center,
+      rgba(255, 220, 170, 0.035), transparent 62%);
+  }
+
+  .panel {
+    width: var(--side);
+    height: var(--side);
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    font-family: var(--font-panel);
+    font-weight: 700;
+    font-size: calc(var(--side) * 0.0385);
+    line-height: 1;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .cell {
+    display: grid;
+    place-items: center;
+    color: var(--cell-off);
+    transition: color 600ms ease, text-shadow 600ms ease;
+  }
+
+  .cell.on {
+    color: var(--lit);
+    text-shadow:
+      0 0 0.3em color-mix(in srgb, var(--lit) 60%, transparent),
+      0 0 1em color-mix(in srgb, var(--lit) 32%, transparent);
+  }
+
+  .cell.time     { --lit: var(--lit-time); }
+  .cell.dot      { --lit: var(--lit-dot); }
+  .cell.greeting { --lit: var(--lit-greeting); }
+  .cell.date     { --lit: var(--lit-date); }
+  .cell.weather  { --lit: var(--lit-warm); }
+  .cell.weather.cold { --lit: var(--lit-cold); }
+  .cell.temp      { --lit: var(--lit-temp-mild); }
+  .cell.temp.warm { --lit: var(--lit-warm); }
+  .cell.temp.cold { --lit: var(--lit-cold); }
+
+  /* Night mode, as the firmware does it: time words and dots turn warm
+     yellow-orange, then the whole panel gets FastLED's Tungsten40W tint
+     (R x1, G x0.77, B x0.56) and dims. LEDs dimmed to 20% still look about
+     half as bright to the eye, hence brightness(0.5) rather than 0.2. */
+  body.night .cell.time,
+  body.night .cell.dot { --lit: var(--lit-time-night); }
+  body.night .panel { filter: url(#tungsten) brightness(0.5); }
+
+  /* Minute dots are punctuation, not letters. */
+  .cell.is-dot { font-size: 0.8em; }
+
+  /* Shown briefly on load, then gone -- a clock should not explain itself. */
+  .hint {
+    position: fixed;
+    bottom: 1.4rem;
+    left: 50%;
+    transform: translateX(-50%);
+    font: 400 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(255, 232, 200, 0.28);
+    animation: fade-out 1s ease 6s forwards;
+  }
+
+  @keyframes fade-out {
+    to { opacity: 0; visibility: hidden; }
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cell { transition-duration: 0.01ms; }
+    .hint { animation: none; opacity: 0.28; }
+  }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="tungsten" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="1 0 0 0 0  0 0.773 0 0 0  0 0 0.561 0 0  0 0 0 1 0"/>
+  </filter>
+</svg>
+<div class="panel" id="panel" aria-hidden="true"></div>
+<p class="sr-only" id="spoken" aria-live="polite" role="status"></p>
+<p class="hint">Klick für Vollbild</p>
+
+<script>
+const LAYOUT = {"grid":[["E","S","K","I","S","T","2","2","F","Ü","N","F","Z","E","H","N"],["Z","W","A","N","Z","I","G","1","5","3","0","1","1","2","6","L"],["V","O","R","1","8","1","3","N","A","C","H","N","H","A","L","B"],["D","R","E","I","V","I","E","R","T","E","L","P","Ü","B","E","R"],["D","R","E","I","2","9","2","0","F","Ü","N","F","E","L","F","R"],["E","I","N","S","1","7","V","I","E","R","Z","W","E","I","2","4"],["S","E","C","H","S","1","0","A","C","H","T","U","H","R","3","1"],["S","I","E","B","E","N","Z","W","Ö","L","F","1","6","2","3","T"],["Z","E","H","N","1","2","N","E","U","N","2","8","1","9","2","5"],["G","U","T","E","N","1","4","2","1","M","O","R","G","E","N","K"],["A","B","E","N","D","B","T","A","G","2","7","N","A","C","H","T"],["M","A","I","R","O","K","T","B","U","F","E","B","K","X","S","T"],["L","D","E","Z","T","B","A","U","G","R","J","Ä","N","K","X","F"],["N","O","V","D","P","A","P","R","S","J","U","L","U","R","T","B"],["B","L","M","Ä","R","S","S","E","P","K","J","U","N","U","H","R"],["W","A","R","M","X","B","•","•","•","•","R","S","K","A","L","T"]],"time":{"ES":[0,0,2],"IST":[0,3,3],"UHR_UPPER":[6,11,3],"UHR_LOWER":[14,13,3],"MIN_FUENF":[0,8,4],"MIN_ZEHN":[0,12,4],"MIN_ZWANZIG":[1,0,7],"VIERTEL":[3,4,7],"DREIVIERTEL":[3,0,11],"HALB":[2,12,4],"VOR":[2,0,3],"NACH":[2,7,4],"UEBER":[3,12,4]},"ein":[5,0,3],"hours":[[5,0,4],[5,10,4],[4,0,4],[5,6,4],[4,8,4],[6,0,5],[7,0,6],[6,7,4],[8,6,4],[8,0,4],[4,12,3],[7,6,5]],"greetings":{"GUTEN":[9,0,5],"MORGEN":[9,9,6],"TAG":[10,6,3],"ABEND":[10,0,5],"NACHT":[10,11,5]},"gute":[9,0,4],"weather":{"WARM":[15,0,4],"KALT":[15,12,4]},"months":[[12,10,3],[11,9,3],[14,2,3],[13,5,3],[11,0,3],[14,10,3],[13,9,3],[12,6,3],[14,6,3],[11,4,3],[13,0,3],[12,1,3]],"days":{"1":[1,7,1],"2":[0,6,1],"3":[1,9,1],"4":[5,15,1],"5":[1,8,1],"6":[1,14,1],"7":[5,5,1],"8":[2,4,1],"9":[4,5,1],"10":[6,5,2],"11":[1,11,2],"12":[8,4,2],"13":[2,5,2],"14":[9,5,2],"15":[1,7,2],"16":[7,11,2],"17":[5,4,2],"18":[2,3,2],"19":[8,12,2],"20":[4,6,2],"21":[9,7,2],"22":[0,6,2],"23":[7,13,2],"24":[5,14,2],"25":[8,14,2],"26":[1,13,2],"27":[10,9,2],"28":[8,10,2],"29":[4,4,2],"30":[1,9,2],"31":[6,14,2]},"minuteDots":[15,6,4],"numbers":[[0,[1,10,1]],[0,[4,7,1]],[0,[6,6,1]],[1,[1,7,1]],[1,[1,11,1]],[1,[1,12,1]],[1,[2,3,1]],[1,[2,5,1]],[1,[5,4,1]],[1,[6,5,1]],[1,[6,15,1]],[1,[7,11,1]],[1,[8,4,1]],[1,[8,12,1]],[1,[9,5,1]],[1,[9,8,1]],[2,[0,6,1]],[2,[0,7,1]],[2,[1,13,1]],[2,[4,4,1]],[2,[4,6,1]],[2,[5,14,1]],[2,[7,13,1]],[2,[8,5,1]],[2,[8,10,1]],[2,[8,14,1]],[2,[9,7,1]],[2,[10,9,1]],[3,[1,9,1]],[3,[2,6,1]],[3,[6,14,1]],[3,[7,14,1]],[4,[5,15,1]],[4,[9,6,1]],[5,[1,8,1]],[5,[8,15,1]],[6,[1,14,1]],[6,[7,12,1]],[7,[5,5,1]],[7,[10,10,1]],[8,[2,4,1]],[8,[8,11,1]],[9,[4,5,1]],[9,[8,13,1]],[10,[6,5,2]],[11,[1,11,2]],[12,[1,12,2]],[12,[8,4,2]],[13,[2,5,2]],[14,[9,5,2]],[15,[1,7,2]],[16,[7,11,2]],[17,[5,4,2]],[18,[2,3,2]],[19,[8,12,2]],[20,[4,6,2]],[21,[9,7,2]],[22,[0,6,2]],[23,[7,13,2]],[24,[5,14,2]],[25,[8,14,2]],[26,[1,13,2]],[27,[10,9,2]],[28,[8,10,2]],[29,[4,4,2]],[30,[1,9,2]],[31,[6,14,2]]],"tempUnit":[10,13,1]};
+
+// Browser/Node port of src/clock_words.cpp -- keep the two in step.
+// Segments are [row, col, len]; categories match the C++ Category enum.
+
+const WortuhrLogic = (() => {
+  const CAT = {
+    time: 'time',
+    dot: 'dot',
+    greeting: 'greeting',
+    date: 'date',
+    weather: 'weather',
+    temp: 'temp',
+  };
+
+  // ZWOELF covers both 0 and 12. At the full hour the clock reads
+  // "ein Uhr", not "eins Uhr".
+  function hourWord(L, hour24, dropTrailingS) {
+    const h12 = hour24 % 12;
+    if (h12 === 0) return L.hours[11];
+    if (h12 === 1 && dropTrailingS) return L.ein;
+    return L.hours[h12 - 1];
+  }
+
+  // The grid holds UHR twice. Pick the one that follows the hour word when
+  // the panel is read top-left to bottom-right, so it never reads
+  // "UHR SIEBEN".
+  function uhrFor(L, hour) {
+    const [row, col, len] = hour;
+    const [upRow, upCol] = L.time.UHR_UPPER;
+    const upperWorks = row < upRow || (row === upRow && col + len <= upCol);
+    return upperWorks ? L.time.UHR_UPPER : L.time.UHR_LOWER;
+  }
+
+  function buildTimeWords(L, hour24, minute, out) {
+    const add = (seg) => out.push({ seg, cat: CAT.time });
+    add(L.time.ES);
+    add(L.time.IST);
+
+    const step = Math.floor(minute / 5);
+    let nextHour = false;
+
+    switch (step) {
+      case 0:
+        break;
+      case 1:
+        add(L.time.MIN_FUENF); add(L.time.NACH);
+        break;
+      case 2:
+        add(L.time.MIN_ZEHN); add(L.time.NACH);
+        break;
+      case 3:  // UEBER is reserved for VIERTEL
+        add(L.time.VIERTEL); add(L.time.UEBER);
+        break;
+      case 4:  // ten before half -- nearer to HALB than to the full hour
+        add(L.time.MIN_ZEHN); add(L.time.VOR); add(L.time.HALB);
+        nextHour = true;
+        break;
+      case 5:
+        add(L.time.MIN_FUENF); add(L.time.VOR); add(L.time.HALB);
+        nextHour = true;
+        break;
+      case 6:
+        add(L.time.HALB);
+        nextHour = true;
+        break;
+      case 7:
+        add(L.time.MIN_FUENF); add(L.time.NACH); add(L.time.HALB);
+        nextHour = true;
+        break;
+      case 8:  // ten past half -- nearer to HALB than to the full hour
+        add(L.time.MIN_ZEHN); add(L.time.NACH); add(L.time.HALB);
+        nextHour = true;
+        break;
+      case 9:
+        add(L.time.DREIVIERTEL);
+        nextHour = true;
+        break;
+      case 10:
+        add(L.time.MIN_ZEHN); add(L.time.VOR);
+        nextHour = true;
+        break;
+      case 11:
+        add(L.time.MIN_FUENF); add(L.time.VOR);
+        nextHour = true;
+        break;
+      default:
+        break;
+    }
+
+    const shown = (hour24 + (nextHour ? 1 : 0)) % 24;
+    const fullHour = step === 0;
+
+    const hour = hourWord(L, shown, fullHour);
+    add(hour);
+    if (fullHour) add(uhrFor(L, hour));
+  }
+
+  function buildMinuteDots(L, minute, out) {
+    const dots = minute % 5;
+    if (dots === 0) return;
+    const [row, col] = L.minuteDots;
+    out.push({ seg: [row, col, dots], cat: CAT.dot });
+  }
+
+  function buildGreeting(L, hour24, out) {
+    const add = (seg) => out.push({ seg, cat: CAT.greeting });
+    if (hour24 >= 5 && hour24 <= 10) {
+      add(L.greetings.GUTEN); add(L.greetings.MORGEN);
+    } else if (hour24 >= 11 && hour24 <= 16) {
+      add(L.greetings.GUTEN); add(L.greetings.TAG);
+    } else if (hour24 >= 17 && hour24 <= 22) {
+      add(L.greetings.GUTEN); add(L.greetings.ABEND);
+    } else {
+      add(L.gute); add(L.greetings.NACHT);  // GUTE NACHT drops the N
+    }
+  }
+
+  function buildDate(L, day, month, out) {
+    if (day >= 1 && day <= 31) out.push({ seg: L.days[day], cat: CAT.date });
+    if (month >= 1 && month <= 12) {
+      out.push({ seg: L.months[month - 1], cat: CAT.date });
+    }
+  }
+
+  function buildWeather(L, tempC, warmAboveC, coldBelowC, out) {
+    if (tempC >= warmAboveC) {
+      out.push({ seg: L.weather.WARM, cat: CAT.weather });
+    } else if (tempC <= coldBelowC) {
+      out.push({ seg: L.weather.KALT, cat: CAT.weather });
+    }
+  }
+
+  function overlaps(a, b) {
+    return a[0] === b[0] && a[1] < b[1] + b[2] && b[1] < a[1] + a[2];
+  }
+
+  // Touching in the same row would read as one longer number.
+  function touches(a, b) {
+    return a[0] === b[0] && a[1] <= b[1] + b[2] && b[1] <= a[1] + a[2];
+  }
+
+  // Whole degrees, spelled with the grid's digits. There is no minus sign,
+  // so frost shows its magnitude (KALT is lit anyway). Picks a spot clear of
+  // the day-of-month digits; if the only spot is the day itself, the date
+  // keeps it and the temperature stays dark.
+  function buildTemperature(L, tempC, avoid, out) {
+    const value = Math.abs(Math.round(tempC));
+    if (value > L.numbers[L.numbers.length - 1][0]) return;
+
+    let fallback = null;
+    for (const [v, seg] of L.numbers) {
+      if (v !== value) continue;
+      if (avoid && overlaps(seg, avoid)) continue;
+      if (!avoid || !touches(seg, avoid)) {
+        out.push({ seg, cat: CAT.temp });
+        return true;
+      }
+      if (!fallback) fallback = seg;
+    }
+    if (!fallback) return false;
+    out.push({ seg: fallback, cat: CAT.temp });
+    return true;
+  }
+
+  // The C of NACHT stands in for the unit. While GUTE NACHT is lit the cell
+  // belongs to both, so it takes turns: `unitPhase` false hands it back to
+  // the greeting.
+  function buildTempUnit(L, unitPhase, out) {
+    const nachtLit = out.some(({ seg }) => seg === L.greetings.NACHT);
+    if (nachtLit && !unitPhase) return;
+    out.push({ seg: L.tempUnit, cat: CAT.temp });
+  }
+
+  // Everything the panel should light for one moment.
+  function build(L, opts) {
+    const {
+      hour, minute, day, month,
+      tempC = null,
+      showDate = true,
+      showGreeting = true,
+      showTemperature = true,
+      warmAbove = 20,
+      coldBelow = 5,
+      unitPhase = true,
+    } = opts;
+
+    const out = [];
+    buildTimeWords(L, hour, minute, out);
+    buildMinuteDots(L, minute, out);
+    if (showGreeting) buildGreeting(L, hour, out);
+    if (showDate) buildDate(L, day, month, out);
+    if (tempC !== null) {
+      buildWeather(L, tempC, warmAbove, coldBelow, out);
+      if (showTemperature) {
+        const dayDigits = showDate && day >= 1 && day <= 31 ? L.days[day] : null;
+        if (buildTemperature(L, tempC, dayDigits, out)) {
+          buildTempUnit(L, unitPhase, out);
+        }
+      }
+    }
+    return out;
+  }
+
+  // The lit cells read back as text, sorted by position rather than by the
+  // order the code added them -- what matters is how the words read on the
+  // panel, top-left to bottom-right.
+  function reading(L, items) {
+    return [...items].sort((x, y) => (x.seg[0] - y.seg[0]) || (x.seg[1] - y.seg[1]))
+      .map(({ seg }) => {
+      const [row, col, len] = seg;
+      let word = '';
+      for (let i = 0; i < len; i += 1) word += L.grid[row][col + i];
+      return word;
+    }).join(' ');
+  }
+
+  return { build, reading, CAT };
+})();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = WortuhrLogic;
+}
+
+
+(() => {
+  const panel = document.getElementById('panel');
+  const spoken = document.getElementById('spoken');
+  const params = new URLSearchParams(location.search);
+
+  // ---------------------------------------------------------------- cells
+
+  const cells = [];
+  for (let r = 0; r < 16; r += 1) {
+    for (let c = 0; c < 16; c += 1) {
+      const glyph = LAYOUT.grid[r][c];
+      const el = document.createElement('span');
+      el.className = glyph === '•' ? 'cell is-dot' : 'cell';
+      el.textContent = glyph;
+      panel.appendChild(el);
+      cells.push(el);
+    }
+  }
+
+  // The digits are orange with WARM, blue only below zero after rounding
+  // (-0.3 reads as 0), and mossy green otherwise.
+  function tempBand(tempC) {
+    if (tempC === null) return null;
+    if (tempC >= WARM_ABOVE) return 'warm';
+    if (Math.round(tempC) < 0) return 'cold';
+    return null;
+  }
+
+  function paint(items, tempC) {
+    for (const el of cells) {
+      el.className = el.classList.contains('is-dot') ? 'cell is-dot' : 'cell';
+    }
+    for (const { seg, cat } of items) {
+      const [row, col, len] = seg;
+      for (let i = 0; i < len; i += 1) {
+        const el = cells[row * 16 + col + i];
+        if (!el) continue;
+        el.classList.add('on', cat);
+        if (cat === 'weather' && tempC !== null && tempC < WARM_ABOVE) {
+          el.classList.add('cold');
+        }
+        if (cat === 'temp' && tempBand(tempC)) el.classList.add(tempBand(tempC));
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- favicon
+
+  // A favicon is 16x16 -- the exact resolution of the panel. One pixel per
+  // LED turns a pinned tab into a working miniature of the clock. Drawn at
+  // 32x32 in 2x2 blocks so it stays crisp on high-density screens.
+  const FAVICON_COLOR = {
+    time: '#ffffff',
+    dot: '#ffffff',
+    greeting: '#78ff8c',
+    date: '#ff1414',
+    weather: '#ff6e00',
+    temp: '#649614',
+  };
+  const FAVICON_COLD = '#1428c8';
+  const FACE = '#0b0a09';
+  const BLOCK = 2;
+
+  const favCanvas = document.createElement('canvas');
+  favCanvas.width = 16 * BLOCK;
+  favCanvas.height = 16 * BLOCK;
+  const favCtx = favCanvas.getContext('2d');
+  let favLink = null;
+
+  function updateFavicon(items, temp) {
+    if (!favCtx) return;
+
+    favCtx.fillStyle = FACE;
+    favCtx.fillRect(0, 0, favCanvas.width, favCanvas.height);
+
+    for (const { seg, cat } of items) {
+      const [row, col, len] = seg;
+      const cold = cat === 'weather' && temp !== null && temp < WARM_ABOVE;
+      const band = cat === 'temp' ? tempBand(temp) : null;
+      favCtx.fillStyle = cold || band === 'cold' ? FAVICON_COLD
+        : band === 'warm' ? FAVICON_COLOR.weather : FAVICON_COLOR[cat];
+      for (let i = 0; i < len; i += 1) {
+        favCtx.fillRect((col + i) * BLOCK, row * BLOCK, BLOCK, BLOCK);
+      }
+    }
+
+    if (!favLink) {
+      favLink = document.querySelector('link[rel="icon"]');
+      if (!favLink) {
+        favLink = document.createElement('link');
+        favLink.rel = 'icon';
+        document.head.appendChild(favLink);
+      }
+    }
+    favLink.href = favCanvas.toDataURL('image/png');
+  }
+
+  // ---------------------------------------------------------------- time
+
+  // Vienna wall-clock time, wherever the screen happens to stand.
+  function viennaNow() {
+    const parts = new Intl.DateTimeFormat('de-AT', {
+      timeZone: 'Europe/Vienna',
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+      day: 'numeric',
+      month: 'numeric',
+    }).formatToParts(new Date());
+
+    const p = {};
+    for (const part of parts) if (part.type !== 'literal') p[part.type] = part.value;
+    return {
+      hour: Number(p.hour) % 24,
+      minute: Number(p.minute),
+      day: Number(p.day),
+      month: Number(p.month),
+    };
+  }
+
+  // ---------------------------------------------------------------- weather
+
+  // Same source and thresholds as the firmware. A published Artifact may not
+  // reach external hosts, so this quietly stays off there; served from your
+  // own host it fills in.
+  const LATITUDE = 47.0707;
+  const LONGITUDE = 15.4395;
+  const WARM_ABOVE = 20;
+  const COLD_BELOW = 5;
+
+  // ?temp=18 pins the temperature instead of asking Open-Meteo.
+  const pinnedTemp = Number.parseFloat(params.get('temp') ?? '');
+  let tempC = Number.isFinite(pinnedTemp) ? pinnedTemp : null;
+
+  async function refreshWeather() {
+    if (Number.isFinite(pinnedTemp)) return;
+    const url = 'https://api.open-meteo.com/v1/forecast'
+      + `?latitude=${LATITUDE}&longitude=${LONGITUDE}&current=temperature_2m`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      const value = data?.current?.temperature_2m;
+      if (typeof value === 'number') {
+        tempC = value;
+        render(true);
+      }
+    } catch {
+      // No network reach: the clock runs on, WARM/KALT simply stay dark.
+    }
+  }
+
+  // ---------------------------------------------------------------- render
+
+  // ?t=HH:MM freezes a moment, ?demo=1 walks the day in five-minute steps.
+  // ?day=D&month=M pins the date, e.g. to see the temperature dodge it.
+  // Both are for checking the wording; neither shows any interface.
+  const frozen = (() => {
+    const t = params.get('t');
+    if (!t) return null;
+    const [h, m] = t.split(':').map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    return { hour: (h + 24) % 24, minute: (m + 60) % 60 };
+  })();
+
+  const pinnedDay = Number(params.get('day')) || null;
+  const pinnedMonth = Number(params.get('month')) || null;
+
+  // Same window as NIGHT_START_HOUR / NIGHT_END_HOUR in src/config.h.
+  // ?night=1 or ?night=0 forces it either way.
+  const NIGHT_START = 20;
+  const NIGHT_END = 8;
+  const pinnedNight = params.get('night');
+
+  function isNight(hour) {
+    if (pinnedNight !== null) return pinnedNight === '1';
+    return hour >= NIGHT_START || hour < NIGHT_END;
+  }
+
+  let demoMinute = 0;
+  const demo = params.get('demo') === '1';
+
+  let lastKey = '';
+
+  function render(force) {
+    const now = viennaNow();
+    if (pinnedDay) now.day = pinnedDay;
+    if (pinnedMonth) now.month = pinnedMonth;
+    let hour = now.hour;
+    let minute = now.minute;
+
+    if (frozen) {
+      hour = frozen.hour;
+      minute = frozen.minute;
+    } else if (demo) {
+      hour = Math.floor(demoMinute / 60);
+      minute = demoMinute % 60;
+    }
+
+    // The shared C of NACHT swaps between greeting and unit every 5 s.
+    const unitPhase = Math.floor(Date.now() / 5000) % 2 === 0;
+
+    const key = `${hour}:${minute}:${now.day}:${now.month}:${tempC}:${unitPhase}`;
+    if (!force && key === lastKey) return;
+    lastKey = key;
+
+    const items = WortuhrLogic.build(LAYOUT, {
+      hour,
+      minute,
+      day: now.day,
+      month: now.month,
+      tempC,
+      warmAbove: WARM_ABOVE,
+      coldBelow: COLD_BELOW,
+      unitPhase,
+    });
+
+    document.body.classList.toggle('night', isNight(hour));
+    paint(items, tempC);
+    spoken.textContent = WortuhrLogic.reading(LAYOUT, items);
+    document.title = tabTitle(hour, minute);
+    updateFavicon(items, tempC);
+  }
+
+  // The tab is plain text, so unlike the panel it is not tied to five-minute
+  // steps -- it spells the exact minute. Same phrasing rules as the clock:
+  // relative to the nearer anchor, UEBER only with Viertel.
+  const NUM = ['null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs',
+    'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf', 'dreizehn', 'vierzehn'];
+
+  function hourName(hour24, dropTrailingS) {
+    const h = hour24 % 12;
+    if (h === 0) return 'zwölf';
+    if (h === 1 && dropTrailingS) return 'ein';
+    return NUM[h];
+  }
+
+  function tabTitle(hour, minute) {
+    const next = (hour + 1) % 24;
+    let phrase;
+
+    if (minute === 0) phrase = `${hourName(hour, true)} Uhr`;
+    else if (minute < 15) phrase = `${NUM[minute]} nach ${hourName(hour)}`;
+    else if (minute === 15) phrase = `Viertel über ${hourName(hour)}`;
+    else if (minute < 30) phrase = `${NUM[30 - minute]} vor halb ${hourName(next)}`;
+    else if (minute === 30) phrase = `halb ${hourName(next)}`;
+    else if (minute < 45) phrase = `${NUM[minute - 30]} nach halb ${hourName(next)}`;
+    else if (minute === 45) phrase = `Dreiviertel ${hourName(next)}`;
+    else phrase = `${NUM[60 - minute]} vor ${hourName(next)}`;
+
+    const capped = phrase.charAt(0).toLocaleUpperCase('de-AT') + phrase.slice(1);
+    return `${capped} · Wortuhr`;
+  }
+
+  // ---------------------------------------------------------------- screen
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+
+  document.body.addEventListener('click', toggleFullscreen);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+  });
+
+  // Keep a wall-mounted tablet awake. Re-taken after the screen was hidden,
+  // because the lock is released automatically then.
+  let wakeLock = null;
+  async function keepAwake() {
+    try {
+      wakeLock = await navigator.wakeLock?.request('screen');
+    } catch {
+      // Not granted or unsupported -- nothing to do about it.
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && wakeLock === null) keepAwake();
+  });
+
+  // ---------------------------------------------------------------- start
+
+  render(true);
+  keepAwake();
+  refreshWeather();
+
+  setInterval(() => render(false), 1000);
+  setInterval(refreshWeather, 15 * 60 * 1000);
+
+  if (demo) {
+    setInterval(() => {
+      demoMinute = (Math.floor(demoMinute / 5) * 5 + 5) % 1440;
+      render(true);
+    }, 900);
+  }
+})();
+</script>
